@@ -44,7 +44,7 @@ public function index(Request $request)
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'speciality' => 'required|string|max:255',
-            'phone' => 'nullable|string|max:20',
+            'phone' => 'required|string|max:20',
         ]);
 
         Doctor::create($validated);
@@ -70,7 +70,7 @@ public function index(Request $request)
             $validated = $request->validate([
         'name' => 'required|string|max:255',
         'speciality' => 'required|string|max:255',
-        'phone' => 'nullable|string|max:20',
+        'phone' => 'required|string|max:20',
     ]);
 
     $doctor->update($validated);

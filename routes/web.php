@@ -5,13 +5,13 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\DoctorController;
 use App\Http\Controllers\PatientController;
 use App\Http\Controllers\AppointmentController;
+use App\Http\Controllers\DashboardController;
 Route::get('/', function () {
     return view('welcome');
 });
 
-Route::get('/dashboard', function () {
-    return view('dashboard');
-})->middleware(['auth', 'verified'])->name('dashboard');
+Route::get('/dashboard', DashboardController::class)
+    ->middleware(['auth', 'verified'])->name('dashboard');
 
 Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
@@ -24,6 +24,7 @@ Route::resource('doctors', DoctorController::class)
 Route::resource('patients', PatientController::class)
     ->middlewareFor('destroy', 'can:delete patients');
 
+Route::get('/appointments/today', [AppointmentController::class, 'index'])->name('appointments.today');
 Route::resource('appointments', AppointmentController::class)
     ->only(['index', 'create', 'store'])
     ->middlewareFor(['create', 'store'], 'can:create appointments');

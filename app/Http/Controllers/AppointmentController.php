@@ -1,127 +1,85 @@
 <?php
 
 namespace App\Http\Controllers;
-use Carbon\Carbon;
-use Illuminate\Http\Request;
-use App\Models\Patient;
-use App\Models\Doctor;
+
 use App\Http\Requests\StoreAppointmentRequest;
 use App\Models\Appointment;
+use App\Models\Doctor;
+use App\Models\Patient;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
 class AppointmentController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-        public function index(Request $request)
-        {
-            $validated =$request->validate([
-                'date' => 'nullable|date_format:Y-m-d',
-                ]);
-                $date = $validated['date'] ?? null;
-            $query = Appointment::with(['patient', 'doctor']);
-                if ($date !== null){
+    public function index(Request $request)
+    {
+        $filters = $request->validate([
+            'date' => 'nullable|date_format:Y-m-d',
+            'doctor_id' => 'nullable|integer|exists:doctors,id',
+            'status' => ['nullable', Rule::in(array_keys(Appointment::STATUSES))],
+        ]);
 
-                    $query->whereDate('starts_at', $date);
-                }
-            $appointments = $query
-                ->orderBy('starts_at')
-                ->paginate(10)
-                ->withQueryString();
-
-            return view('appointments.index', compact('appointments', 'date'));
+        if ($request->routeIs('appointments.today')) {
+            $filters['date'] = today()->toDateString();
         }
 
-    /**
-     * Show the form for creating a new resource.
-     */
+        $query = Appointment::with(['patient', 'doctor']);
+
+        if (isset($filters['date'])) {
+            $query->whereDate('starts_at', $filters['date']);
+        }
+        if (isset($filters['doctor_id'])) {
+            $query->where('doctor_id', $filters['doctor_id']);
+        }
+        if (isset($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+
+        $appointments = $query->orderBy('starts_at')->orderBy('id')
+            ->paginate(10)->withQueryString();
+        $doctors = Doctor::orderBy('name')->get(['id', 'name']);
+
+        return view('appointments.index', compact('appointments', 'filters', 'doctors'));
+    }
+
     public function create()
     {
-        $patients = Patient::orderBy('full_name')->get();
-        $doctors = Doctor::orderBy('name')->get();
+        $patients = Patient::orderBy('full_name')->get(['id', 'full_name']);
+        $doctors = Doctor::orderBy('name')->get(['id', 'name']);
 
         return view('appointments.create', compact('patients', 'doctors'));
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
-        public function store(StoreAppointmentRequest $request)
-        {
-            $validated = $request->validated();
-            $start = Carbon::parse($validated['starts_at']);
+    public function store(StoreAppointmentRequest $request)
+    {
+        $validated = $request->validated();
+        $start = Carbon::parse($validated['starts_at']);
 
-            $conflict = Appointment::query()
-                ->where('doctor_id', $validated['doctor_id'])
-                ->where('status', '!=', 'cancelled')
-                ->where('starts_at', '>', $start->copy()->subMinutes(30))
-                ->where('starts_at', '<', $start->copy()->addMinutes(30))
-                ->exists();
-
-            if ($conflict) {
-                return back()
-                    ->withErrors(['starts_at' => 'الطبيب لديه موعد متعارض في هذا الوقت.'])
-                    ->withInput();
-            }
-
-            Appointment::create($validated);
-
-            return redirect()->route('appointments.create')
-                ->with('success', 'تم حفظ الموعد');
+        if (Appointment::hasConflict($validated['doctor_id'], $start)) {
+            return back()
+                ->withErrors(['starts_at' => 'الطبيب لديه موعد متعارض في هذا الوقت.'])
+                ->withInput();
         }
-        public function updateStatus(Request $request, Appointment $appointment)
-        {
-            $validated = $request->validate([
-                'status' => 'required|in:pending,confirmed,cancelled,completed',
-            ]);
-            if ($validated['status'] !== 'cancelled') {
-                $start = Carbon::parse($appointment->starts_at);
 
-                $conflict = Appointment::query()
-                    ->where('doctor_id', $appointment->doctor_id)
-                    ->where('id', '!=', $appointment->id)
-                    ->where('status', '!=', 'cancelled')
-                    ->where('starts_at', '>', $start->copy()->subMinutes(30))
-                    ->where('starts_at', '<', $start->copy()->addMinutes(30))
-                    ->exists();
+        Appointment::create($validated);
 
-                if ($conflict) {
-                    return back()->with('error', 'لا يمكن تفعيل الموعد لأن وقت الطبيب محجوز.');
-                }
-            }
-            $appointment->update($validated);
+        return redirect()->route('appointments.create')->with('success', 'تم حفظ الموعد');
+    }
 
-            return redirect()->route('appointments.index')
-                ->with('success', 'تم تحديث حالة الموعد.');
+    public function updateStatus(Request $request, Appointment $appointment)
+    {
+        $validated = $request->validate([
+            'status' => ['required', Rule::in(array_keys(Appointment::STATUSES))],
+        ]);
+
+        if ($validated['status'] !== 'cancelled'
+            && Appointment::hasConflict($appointment->doctor_id, $appointment->starts_at, $appointment->id)) {
+            return back()->with('error', 'لا يمكن تفعيل الموعد لأن وقت الطبيب محجوز.');
         }
-    /**
-     * Display the specified resource.
-     */
-    public function show(string $id)
-    {
-        //
-    }
 
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(string $id)
-    {
-        //
-    }
+        $appointment->update($validated);
 
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, string $id)
-    {
-        //
-    }
-
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(string $id)
-    {
-        //
+        return back(fallback: route('appointments.index'))->with('success', 'تم تحديث حالة الموعد.');
     }
 }
