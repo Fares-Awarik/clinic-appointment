@@ -38,6 +38,28 @@ php artisan serve
 
 The example environment uses SQLite. Open the local URL shown by `php artisan serve`, register an account, and sign in. To use another database, change the `DB_*` values in `.env` before running migrations.
 
+## Appointment reminders
+
+Laravel checks tomorrow's confirmed appointments at 09:00 in `APP_TIMEZONE` (Europe/Istanbul in the example). Appointment times are local wall-clock times. The command skips patients without a valid email address. The worker rechecks the booking and current address when it runs. It skips cancellations, deleted bookings, appointments outside tomorrow and reminders already processed.
+
+Run `php artisan migrate` after updating. On Windows, `.\serve-local.cmd` starts the local server, scheduler and reminders worker together. Otherwise, run these in separate terminals alongside the web server.
+
+```bash
+php artisan schedule:work
+php artisan queue:work --queue=reminders
+```
+
+Keep the scheduler running at 09:00. If it was offline or a booking was confirmed later, run the command manually on the day before the visit.
+
+```bash
+php artisan appointments:remind --dry-run
+php artisan appointments:remind
+```
+
+The first command only counts eligible appointments. The second queues them. A unique job prevents repeated dispatch while waiting. The worker tries up to three times, one minute apart, and records `reminder_sent_at` after the mailer accepts the message.
+
+With `APP_ENV=local`, reminders always use the log mailer and `preview@example.test`. Check `storage/logs/laravel.log` with the default logging setup. A local timestamp records a preview. No email leaves the application. The database queue stores appointment IDs without patient addresses.
+
 ## Stack
 
 PHP, Laravel 12, Blade, Eloquent ORM, Laravel Breeze, Spatie Laravel Permission, SQLite for local setup, and Vite/Tailwind CSS for assets.

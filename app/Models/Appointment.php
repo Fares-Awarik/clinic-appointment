@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -19,7 +20,17 @@ class Appointment extends Model
 
     protected $fillable = ['patient_id', 'doctor_id', 'starts_at', 'status'];
 
-    protected $casts = ['starts_at' => 'datetime'];
+    protected $casts = ['starts_at' => 'datetime', 'reminder_sent_at' => 'datetime'];
+
+    public function scopeDueForReminder(Builder $query): Builder
+    {
+        $tomorrow = today()->addDay();
+
+        return $query->where('status', 'confirmed')
+            ->whereNull('reminder_sent_at')
+            ->where('starts_at', '>=', $tomorrow)
+            ->where('starts_at', '<', $tomorrow->copy()->addDay());
+    }
 
     public function patient(): BelongsTo
     {
